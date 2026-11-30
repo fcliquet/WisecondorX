@@ -11,6 +11,14 @@ For background on the algorithm, see
 [Huijsdens-van Amsterdam et al (2018)](https://www.nature.com/articles/gim201832.epdf),
 and [our comparison paper](https://www.ncbi.nlm.nih.gov/pubmed/30566647).
 
+## What's new in v2.3
+
+- **`convert` in C** — `wcx-count` (`csrc/`, on htslib) runs the same counting loop without
+  Python: on a 995 M-read WGS CRAM, 79 s on one thread and 19 s on four, instead of 7.3 min,
+  with identical counts. `convert` uses it when it is on `PATH` (it is in the Docker image)
+  and falls back to the pysam loop otherwise. Build it with
+  `make -C csrc install HTSLIB=<htslib prefix> PREFIX=<prefix>`.
+
 ## What's new in v2.2
 
 - **Faster `convert`, no reference needed for CRAM** — CRAM files are decoded with only
@@ -122,6 +130,8 @@ wisecondorx convert input.bam/cram output.npz [--optional arguments]
 | `--reference x` | Fasta reference for CRAM inputs. Optional since v2.2: only the fields needed for counting are decoded, which does not need the reference |
 | `--binsize x` | Bin size in bp; reference binsize should be a multiple of this (default: 5000) |
 | `--normdup` | Skip duplicate removal |
+| `--counter x` | `auto` (default: `wcx-count` if on `PATH`, else the pysam loop), `c` or `python`. Both give identical counts |
+| `--cpus x` | Decompression threads for `wcx-count` (default: 1) |
 
 **Note:** Do **not** apply read quality filtering before WisecondorX — low-quality reads
 help distinguish informative from non-informative bins. We recommend

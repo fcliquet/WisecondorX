@@ -219,13 +219,25 @@ def write_alignments(tmp, reads, rename=None):
     return bam, cram, hidden / "ref.fa"
 
 
-def args_for(infile, binsize, reference=None, outfile=None, normdup=False):
+def args_for(
+    infile,
+    binsize,
+    reference=None,
+    outfile=None,
+    normdup=False,
+    counter="python",
+    cpus=1,
+):
+    """CLI arguments. The pysam loop by default: the C counter has its own
+    tests (test_convert_c_counter.py), and must not be picked up from PATH."""
     return argparse.Namespace(
         infile=str(infile),
         outfile=str(outfile),
         reference=None if reference is None else str(reference),
         binsize=binsize,
         normdup=normdup,
+        counter=counter,
+        cpus=cpus,
     )
 
 

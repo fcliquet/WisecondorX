@@ -17,3 +17,4 @@ benchmark_*.sh
 run_*.sh
 plot_*.py
 .claude/
+csrc/wcx-count

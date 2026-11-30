@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.3.0
+
+### Added
+- **`wcx-count`, a C read counter for `convert`** (`csrc/wcx_count.c`, ~150 lines on
+  htslib). It runs the same counting loop as the pysam code, so the counts are identical,
+  without a Python object per read. `convert` uses it when it is on `PATH` (`--counter auto`,
+  the default) and falls back to the pysam loop otherwise; `--counter c` / `--counter python`
+  force one. `--cpus` sets its decompression threads. Python still chooses the contigs and
+  writes the `.npz`, so the format can't drift. If `wcx-count` fails, `convert` stops: there
+  is no silent fallback.
+- On C0XYKYX (995 M records, no FASTA, M4, the whole CLI at 1 kb): 79 s on 1 thread,
+  19 s on 4, against 438 s for the pysam loop. The output is identical in all 3,088,281 bins
+  and every filter counter.
+- The Docker image builds `wcx-count` against conda's htslib and runs the convert tests at
+  build time.
+- `tests/test_convert_c_counter.py`: the C counter against the 2.1.2 code on the same
+  synthetic BAM/CRAM files (bin sizes 5000/1000/100, `--normdup`, 1 and 4 threads, with
+  and without the reference), plus fallback and error handling. Deliberate breaks of the C
+  code (MAPQ ≥ 2, resetting the duplicate state per contig, an unpaired read resetting the
+  mate position, a non-proper pair updating the duplicate state, ignoring `--normdup`,
+  dropping PNEXT from the decoded fields) all fail it.
+
+### Changed
+- `convert_tools.convert_reads` split into `selected_contigs`, `count_with_pysam` and
+  `count_with_wcx_count`; the pysam loop itself is unchanged.
+
 ## 2.2.1
 
 ### Fixed

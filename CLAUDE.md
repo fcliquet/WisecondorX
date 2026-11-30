@@ -40,6 +40,10 @@ WisecondorX is a shallow WGS copy number variant detection tool.
   secondary/supplementary filter, duplicate state carried across contigs)
 - `convert` opens CRAMs with `required_fields` (FLAG, RNAME, POS, MAPQ, RNEXT, PNEXT);
   reading seq/qual/tags there would make the reference FASTA mandatory again
+- `convert` has two read counters that must stay identical: the pysam loop
+  (`count_with_pysam`) and `csrc/wcx_count.c` (`wcx-count`, used when on PATH; Python
+  still picks the contigs and writes the .npz). Change one, change both, and run
+  `tests/test_convert_c_counter.py` (needs htslib: `HTSLIB_PREFIX=/opt/homebrew` on the Mac)
 
 ## Gotchas
 
@@ -51,8 +55,10 @@ WisecondorX is a shallow WGS copy number variant detection tool.
 ## Testing
 
 ```bash
-# Unit tests (convert equality harness, ~1 s)
-uv run --extra testing pytest tests
+# Unit tests (convert equality harness incl. the C counter, ~4 s)
+HTSLIB_PREFIX=/opt/homebrew uv run --extra testing pytest tests
+# Build the C counter (put csrc/ on PATH, or `make install PREFIX=...`)
+make -C csrc HTSLIB=/opt/homebrew
 # Build reference with example data (10 samples, 5k binsize)
 uv run wisecondorx newref examples/npz_files/*.npz /tmp/ref_test.npz --cpus 4
 # At native 5k binsize (~550k bins):

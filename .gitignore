@@ -6,4 +6,4 @@ __pycache__
 wisecondorx.egg-info/
 /build/
 /dist/
-**.pyc
+**.pyc/csrc/wcx-count
