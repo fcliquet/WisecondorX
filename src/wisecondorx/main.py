@@ -447,6 +447,20 @@ def main():
     parser_convert.add_argument(
         "--normdup", action="store_true", help="Do not remove duplicates"
     )
+    parser_convert.add_argument(
+        "--counter",
+        choices=["auto", "c", "python"],
+        default="auto",
+        help="Read counter: 'c' is wcx-count (built from csrc/, much faster), "
+        "'python' the pysam loop; 'auto' uses wcx-count when it is on PATH. "
+        "Both give identical counts",
+    )
+    parser_convert.add_argument(
+        "--cpus",
+        type=int,
+        default=1,
+        help="Decompression threads for wcx-count (the pysam loop uses one)",
+    )
     parser_convert.set_defaults(func=tool_convert)
 
     parser_newref = subparsers.add_parser(
