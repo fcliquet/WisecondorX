@@ -3,8 +3,18 @@ FROM continuumio/miniconda3:latest
 LABEL maintainer="fcliquet"
 LABEL org.opencontainers.image.source="https://github.com/fcliquet/WisecondorX"
 
-# Install R + Bioconductor packages + faiss via conda
-RUN conda install -y -c conda-forge -c bioconda \
+ARG TARGETARCH
+
+# Install R + Bioconductor packages + faiss via conda.
+# On amd64, conda-forge picks builds (faiss among them) for the CPU of the
+# machine running the build: on an AVX-512 GitHub runner it chose level 4, and
+# the 2.3.0 image died with "Illegal instruction" on Maestro. Tell conda the
+# CPU is x86-64-v3 (AVX2), whatever builds the image, and pin level 3, which
+# 2.2.0 and 2.2.1 ran with there.
+RUN if [ "$TARGETARCH" = "amd64" ]; then \
+        export CONDA_OVERRIDE_ARCHSPEC=x86_64_v3; \
+        MICROARCH="_x86_64-microarch-level=3"; fi \
+    && conda install -y -c conda-forge -c bioconda \
         python=3.12 \
         r-base \
         r-jsonlite \
@@ -12,7 +22,11 @@ RUN conda install -y -c conda-forge -c bioconda \
         pysam \
         faiss-cpu \
         htslib \
-    && conda clean -a -y
+        $MICROARCH \
+    && conda clean -a -y \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+        ls /opt/conda/conda-meta | grep -q '^_x86_64-microarch-level-3-' \
+        || { echo "conda did not install microarch level 3" >&2; exit 1; }; fi
 
 COPY . /app
 WORKDIR /app
