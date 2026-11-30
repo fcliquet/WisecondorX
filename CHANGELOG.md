@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.1
+
+### Fixed
+- **`quality["post_retro"]` overflow in `convert`.** The reads-kept total was accumulated
+  with Python's `sum` over `int32` bin arrays, which under numpy 2 stays `np.int32` and
+  wraps (with only a RuntimeWarning) above 2,147,483,647 kept reads, about 3x the 738 M
+  kept from a typical GHFC WGS CRAM.
+  It is now summed in `int64` and stored as a Python `int`. Only this QC counter changes
+  type (older numpy already gave `int64`); the bin counts are unchanged.
+
+### Added
+- `tests/test_convert_quality.py`: drives the total past 4e9 by pre-filling the bins,
+  checks the exact value, and shows that the 2.1.2 code wraps on the same input.
+
 ## 2.2.0
 
 ### Changed
