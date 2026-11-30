@@ -439,7 +439,7 @@ def main():
         "-r",
         "--reference",
         type=str,
-        help="Fasta reference to be used during cram conversion",
+        help="Fasta reference for CRAM input (optional: only the fields needed for counting are decoded, which does not need the reference)",
     )
     parser_convert.add_argument(
         "--binsize", type=float, default=5e3, help="Bin size (bp)"

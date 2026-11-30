@@ -11,6 +11,33 @@ Converts aligned reads file to numpy array by transforming
 individual reads to counts per bin.
 """
 
+# CRAM data series needed to count reads: FLAG, RNAME, POS, MAPQ, RNEXT, PNEXT
+# (htslib SAM_FLAG | SAM_RNAME | SAM_POS | SAM_MAPQ | SAM_RNEXT | SAM_PNEXT).
+# Leaving out SEQ, QUAL and the tags lets htslib skip decompressing them and
+# reconstructing the sequence, so no reference FASTA is needed. The fields read
+# below are the same either way, so the counts are unchanged.
+CRAM_REQUIRED_FIELDS = 0x02 | 0x04 | 0x08 | 0x10 | 0x40 | 0x80
+
+
+def open_reads_file(infile, reference=None):
+    if infile.endswith(".bam"):
+        return pysam.AlignmentFile(infile, "rb")
+    if infile.endswith(".cram"):
+        # The reference is optional: with only the fields above, CRAM decoding
+        # never reads it. It is still passed on when given.
+        return pysam.AlignmentFile(
+            infile,
+            "rc",
+            reference_filename=reference,
+            format_options=[
+                "required_fields={}".format(hex(CRAM_REQUIRED_FIELDS)).encode()
+            ],
+        )
+    logging.error(
+        "Unsupported input file type. Make sure your input filename has a correct extension ( bam or cram)"
+    )
+    sys.exit(1)
+
 
 def convert_reads(args):
     bins_per_chr = dict()
@@ -19,23 +46,7 @@ def convert_reads(args):
 
     logging.info("Importing data ...")
 
-    if args.infile.endswith(".bam"):
-        reads_file = pysam.AlignmentFile(args.infile, "rb")
-    elif args.infile.endswith(".cram"):
-        if args.reference is not None:
-            reads_file = pysam.AlignmentFile(
-                args.infile, "rc", reference_filename=args.reference
-            )
-        else:
-            logging.error(
-                "Cram support requires a reference file, please use the --reference argument"
-            )
-            sys.exit(1)
-    else:
-        logging.error(
-            "Unsupported input file type. Make sure your input filename has a correct extension ( bam or cram)"
-        )
-        sys.exit(1)
+    reads_file = open_reads_file(args.infile, getattr(args, "reference", None))
 
     reads_seen = 0
     reads_kept = 0
@@ -52,7 +63,11 @@ def convert_reads(args):
         chr_name = chr
         if chr_name[:3].lower() == "chr":
             chr_name = chr_name[3:]
-        if chr_name not in bins_per_chr and chr_name != "X" and chr_name != "Y":
+        if (
+            chr_name not in bins_per_chr
+            and chr_name != "X"
+            and chr_name != "Y"
+        ):
             continue
 
         logging.info(
@@ -61,7 +76,8 @@ def convert_reads(args):
             )
         )
         counts = np.zeros(
-            int(reads_file.lengths[index] / float(args.binsize) + 1), dtype=np.int32
+            int(reads_file.lengths[index] / float(args.binsize) + 1),
+            dtype=np.int32,
         )
         bam_chr = reads_file.fetch(chr)
 
