@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.1
+
+### Fixed
+- **The amd64 Docker image crashed with "Illegal instruction" on CPUs without AVX-512.**
+  conda-forge ships faiss (and others) per x86-64 level and picks the level of the machine
+  that builds the image. 2.3.0 was built on an AVX-512 GitHub runner, got level 4, and every
+  `wisecondorx` command died at startup (exit 132) on Maestro, where 2.2.x (level 3) ran.
+  The Dockerfile now sets `CONDA_OVERRIDE_ARCHSPEC=x86_64_v3` and pins
+  `_x86_64-microarch-level=3` on amd64, so the image is the same whatever builds it, and the
+  build fails if another level is installed. No code change: counts and outputs are those of
+  2.3.0.
+
 ## 2.3.0
 
 ### Added
