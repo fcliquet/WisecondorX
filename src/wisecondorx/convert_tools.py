@@ -121,7 +121,9 @@ def convert_reads(args):
                 larp = read.pos
 
         bins_per_chr[chr_name] = counts
-        reads_kept += sum(counts)
+        # Sum in int64 and keep a Python int: `sum(counts)` stays np.int32
+        # under numpy 2 and wraps above ~2.1 billion kept reads.
+        reads_kept += int(counts.sum(dtype=np.int64))
 
     qual_info = {
         "mapped": reads_file.mapped,
