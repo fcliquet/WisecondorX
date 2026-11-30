@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.2.0
+
+### Changed
+- **`convert` decodes only the CRAM fields it needs** (FLAG, RNAME, POS, MAPQ, RNEXT,
+  PNEXT, via htslib `required_fields`). Sequences, qualities and tags are no longer
+  decompressed or reconstructed, so CRAM input no longer needs `--reference`; when given,
+  it is still passed on. Counts and `.npz` contents are identical to 2.1.2.
+
+### Added
+- `tests/`: equality harness for `convert` against a verbatim copy of the 2.1.2 code
+  (BAM and CRAM, with and without the reference, bin sizes 5000/1000/100, `--normdup`,
+  hand-written edge cases plus 4,000 random reads, `chr`-prefixed and bare contig names).
+  Deliberate breaks (MAPQ ≥ 2, resetting the duplicate state per contig, dropping PNEXT
+  from the decoded fields) all fail it.
+- `pytest` in the `testing` extra.
+
+### Performance
+- Whole-genome WGS CRAM (995 M reads, 12 GB), Apple M4: the read loop takes 474 s
+  without the reference; decoding of the unused fields is gone.
+
+## 2.1.0 – 2.1.2
+
+- Fix autosomal/gender mask mismatch in predict normalisation (positional shift of
+  autosomal bins in male samples when the masks differ).
+- `--resegment-all`, `--gap-size`, `--resegment-alpha`; `--fix-zero-bins` and `--resegment`
+  for germline CNV detection.
+- Docker image published to Docker Hub on every release (2.1.1); miniconda3-based build (2.1.2).
+
 ## 2.0.0
 
 Major performance and architecture overhaul for reference building (`newref`).

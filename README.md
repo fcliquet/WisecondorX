@@ -11,6 +11,14 @@ For background on the algorithm, see
 [Huijsdens-van Amsterdam et al (2018)](https://www.nature.com/articles/gim201832.epdf),
 and [our comparison paper](https://www.ncbi.nlm.nih.gov/pubmed/30566647).
 
+## What's new in v2.2
+
+- **Faster `convert`, no reference needed for CRAM** — CRAM files are decoded with only
+  the fields used for counting (flag, position, mapping quality, mate position). htslib
+  skips sequences, qualities and tags, so `--reference` is no longer required. The
+  output is unchanged: tests compare it bin by bin with v2.1.2. On a 995 M-read WGS
+  CRAM the read loop takes ~8 min on an Apple M4.
+
 ## What's new in v2.1
 
 - **Fix autosomal/gender mask mismatch** — critical bugfix where autosomal normalization
@@ -111,7 +119,7 @@ wisecondorx convert input.bam/cram output.npz [--optional arguments]
 
 | Argument | Description |
 |:---|:---|
-| `--reference x` | Fasta reference for CRAM inputs |
+| `--reference x` | Fasta reference for CRAM inputs. Optional since v2.2: only the fields needed for counting are decoded, which does not need the reference |
 | `--binsize x` | Bin size in bp; reference binsize should be a multiple of this (default: 5000) |
 | `--normdup` | Skip duplicate removal |
 

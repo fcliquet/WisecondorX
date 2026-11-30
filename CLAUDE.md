@@ -35,6 +35,11 @@ WisecondorX is a shallow WGS copy number variant detection tool.
 - Distances are squared L2 (native faiss/hnswlib format)
 - Output .npz structure must match: same keys, dtypes for predict compatibility
 - KNN backend chain: faiss-cpu → hnswlib → sklearn (auto-detected at import)
+- `convert` counting rules are frozen: `tests/legacy_convert_v2_1_2.py` is the oracle and
+  the equality tests must stay green (quirks included: own adjacent-read dedup, no
+  secondary/supplementary filter, duplicate state carried across contigs)
+- `convert` opens CRAMs with `required_fields` (FLAG, RNAME, POS, MAPQ, RNEXT, PNEXT);
+  reading seq/qual/tags there would make the reference FASTA mandatory again
 
 ## Gotchas
 
@@ -46,6 +51,8 @@ WisecondorX is a shallow WGS copy number variant detection tool.
 ## Testing
 
 ```bash
+# Unit tests (convert equality harness, ~1 s)
+uv run --extra testing pytest tests
 # Build reference with example data (10 samples, 5k binsize)
 uv run wisecondorx newref examples/npz_files/*.npz /tmp/ref_test.npz --cpus 4
 # At native 5k binsize (~550k bins):

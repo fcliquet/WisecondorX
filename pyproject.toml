@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wisecondorx"
-version = "2.1.2"
+version = "2.2.0"
 description = "WisecondorX -- an evolved WISECONDOR"
 readme = "README.md"
 license = "LicenseRef-by-nc-sa"
@@ -51,7 +51,12 @@ dependencies = [
 [project.optional-dependencies]
 fast = ["faiss-cpu"]
 ann = ["hnswlib"]
-testing = ["flake8", "black", "pre-commit"]
+testing = [
+    "flake8",
+    "black",
+    "pre-commit",
+    "pytest>=8.4.2",
+]
 
 [project.scripts]
 wisecondorx = "wisecondorx.main:main"
@@ -65,6 +70,7 @@ packages = ["src/wisecondorx"]
 line-length = 79
 target_version = ['py39', 'py310', 'py311', 'py312']
 include = '\.pyi?$'
+extend-exclude = 'tests/legacy_convert_v2_1_2\.py'  # verbatim test oracle
 exclude = '''
 /(
     \.git
