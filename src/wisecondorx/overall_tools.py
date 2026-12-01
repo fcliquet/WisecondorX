@@ -8,7 +8,6 @@ import sys
 import math
 
 import numpy as np
-import pandas as pd
 
 """
 Scales the bin size of a sample.npz to the one  
@@ -86,39 +85,51 @@ Calculates between sample z-score.
 
 
 def get_z_score(results_c, results):
+    """`results_nr[chr]` is a (bins x null samples) float matrix, NaN where
+    there is no information. For each segment, each null sample's ratio is the
+    weighted mean of its finite values over the segment's bins with a non-zero
+    ratio; the z-score compares the segment ratio with those null ratios.
+
+    Same arithmetic as the per-value loop and np.ma.average of <= 2.3.1, so
+    the z-scores are bit-identical: each null sample's sums run over one
+    contiguous row, pairwise as a 1D float sum does, or sequentially when
+    `results["results_nr_sequential"]` says 2.3.1 summed Python objects (see
+    main._null_ratios_per_bin)."""
     results_nr, results_r, results_w = (
         results["results_nr"],
         results["results_r"],
         results["results_w"],
     )
+    sequential = results.get("results_nr_sequential", False)
     zs = []
     for segment in results_c:
-        segment_nr = results_nr[segment[0]][segment[1] : segment[2]]
-        segment_rr = results_r[segment[0]][segment[1] : segment[2]]
-        segment_nr = [
-            segment_nr[i] for i in range(len(segment_nr)) if segment_rr[i] != 0
-        ]
-        for i in range(len(segment_nr)):
-            for ii in range(len(segment_nr[i])):
-                if not np.isfinite(segment_nr[i][ii]):
-                    segment_nr[i][ii] = np.nan
-        segment_w = results_w[segment[0]][segment[1] : segment[2]]
-        segment_w = [segment_w[i] for i in range(len(segment_w)) if segment_rr[i] != 0]
-        if len(segment_nr) == 0:
+        c, s, e = segment[0], segment[1], segment[2]
+        keep = np.asarray(results_r[c][s:e], dtype=float) != 0
+        if not keep.any():
             zs.append("nan")
             continue
-        try:
-            segment_nr_arr = np.vstack(segment_nr)
-        except ValueError:
+        segment_nr = results_nr[c][s:e][keep]
+        segment_w = np.asarray(results_w[c][s:e], dtype=float)[keep][:, None]
+        finite = np.isfinite(segment_nr)
+        # Transposed contiguous copies: one row per null sample.
+        weighted = np.ascontiguousarray(np.where(finite, segment_nr * segment_w, 0).T)
+        weights = np.ascontiguousarray(np.where(finite, segment_w, 0).T)
+        if sequential:
+            num = np.cumsum(weighted, axis=1)[:, -1]
+            den = np.cumsum(weights, axis=1)[:, -1]
+        else:
+            num = weighted.sum(axis=1)
+            den = weights.sum(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            null_segments = num / den
+        null_segments = null_segments[np.isfinite(null_segments)]
+        if len(null_segments) == 0:
             zs.append("nan")
             continue
-        null_segments = [
-            np.ma.average(np.ma.masked_array(x, pd.isnull(x)), weights=segment_w)
-            for x in segment_nr_arr.T
-        ]
-        null_mean = np.ma.mean([x for x in null_segments if np.isfinite(x)])
-        null_sd = np.ma.std([x for x in null_segments if np.isfinite(x)])
-        z = (segment[3] - null_mean) / null_sd
+        null_mean = np.mean(null_segments)
+        null_sd = np.std(null_segments)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            z = (segment[3] - null_mean) / null_sd
         z = min(z, 1000)
         z = max(z, -1000)
         if math.isnan(null_mean) or math.isnan(null_sd):

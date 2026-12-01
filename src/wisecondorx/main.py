@@ -180,25 +180,64 @@ def _remap_autosomal_to_gender_mask(
     return tuple(remapped)
 
 
-def _remap_null_ratios(mask_auto, mask_gender_auto, null_ratios_aut):
-    """Remap autosomal null ratios from autosomal mask space to the
-    gender-specific mask's autosomal portion (same logic as above but
-    for the object array of per-bin null-ratio lists)."""
-    auto_positions = np.where(mask_auto)[0]
-    gender_auto_positions = np.where(mask_gender_auto)[0]
+def _as_null_ratio_matrix(null_ratios):
+    """Null ratios as a float matrix (bins x null samples). References store a
+    2D float array; a ragged object array is padded with NaN."""
+    if null_ratios.dtype != object:
+        return np.asarray(null_ratios, dtype=float).reshape(len(null_ratios), -1)
+    width = max((len(x) for x in null_ratios), default=0)
+    out = np.full((len(null_ratios), width), np.nan)
+    for i, x in enumerate(null_ratios):
+        out[i, : len(x)] = x
+    return out
+
+
+def _null_ratios_per_bin(
+    mask_auto, mask_gender, null_ratios_aut, null_ratios_gender,
+    ref_sizes, minrefbins, bins_per_chr,
+):
+    """Null ratios for every bin of the genome, one matrix per chromosome
+    (bins x null samples).
+
+    Rows follow the gender mask: its autosomal bins take the autosomal null
+    ratios (remapped through genome positions, as for the other results, see
+    ``_remap_autosomal_to_gender_mask``), its gonosomal bins the gender
+    reference's. The two references may hold different numbers of null
+    samples, so the narrower one is padded with NaN. Rows are NaN where there
+    is no information: masked bins, autosomal bins missing from the autosomal
+    mask, and bins with fewer than ``minrefbins`` reference bins.
+    ``get_z_score`` ignores NaN, and those bins have a ratio of 0, so it skips
+    them anyway; up to 2.3.1 they held 0, [] or per-bin Python lists.
+
+    Also returns whether 2.3.1 summed these null ratios sequentially. It built
+    them with ``np.array([row lists], dtype=object)``: when every row had the
+    same length (both references with as many null samples, and no autosomal
+    bin missing from the autosomal mask) that is a 2D object array, whose
+    sums are sequential Python additions; otherwise a 1D array of lists,
+    later stacked into floats and summed pairwise. ``get_z_score`` follows
+    the same order, so the z-scores stay bit-identical.
+    """
+    aut = _as_null_ratio_matrix(null_ratios_aut)
+    mask_gender_auto = mask_gender[: len(mask_auto)]
+    gender_auto_count = int(np.sum(mask_gender_auto))
+    gon = _as_null_ratio_matrix(null_ratios_gender)[gender_auto_count:]
 
     genome_to_idx = np.full(len(mask_auto), -1, dtype=np.int64)
-    genome_to_idx[auto_positions] = np.arange(len(auto_positions))
+    genome_to_idx[np.flatnonzero(mask_auto)] = np.arange(int(np.sum(mask_auto)))
+    positions = np.flatnonzero(mask_gender)  # genome position of each result row
+    mapped = genome_to_idx[positions[:gender_auto_count]]
+    valid = mapped >= 0
 
-    mapped = genome_to_idx[gender_auto_positions]
+    out = np.full((len(mask_gender), max(aut.shape[1], gon.shape[1])), np.nan)
+    out[positions[:gender_auto_count][valid], : aut.shape[1]] = aut[mapped[valid]]
+    out[positions[gender_auto_count:], : gon.shape[1]] = gon
+    too_few_refs = ref_sizes[: len(positions)] < minrefbins
+    out[positions[: len(too_few_refs)][too_few_refs]] = np.nan
 
-    remapped = np.empty(len(gender_auto_positions), dtype=object)
-    for i, idx in enumerate(mapped):
-        if idx >= 0:
-            remapped[i] = null_ratios_aut[idx]
-        else:
-            remapped[i] = np.array([])
-    return remapped
+    sequential = bool(valid.all()) and aut.shape[1] == gon.shape[1]
+    bounds = np.concatenate(([0], np.cumsum(bins_per_chr)))
+    per_chr = [out[bounds[c] : bounds[c + 1]] for c in range(len(bins_per_chr))]
+    return per_chr, sequential
 
 
 def tool_test(args):
@@ -252,7 +291,7 @@ def tool_test(args):
 
     logging.info("Normalizing autosomes ...")
 
-    results_r, results_z, results_w, ref_sizes, m_lr, m_z = normalize(
+    results_r, results_z, results_w, ref_sizes, m_lr, m_z, optimal_cutoff = normalize(
         args, sample, ref_file, "A"
     )
 
@@ -299,23 +338,8 @@ def tool_test(args):
             results_r, results_z, results_w, ref_sizes,
         )
 
-    # Extract gonosomal null ratios using the gender mask's autosomal bin count
-    # (not len(null_ratios), which corresponds to the autosomal-only mask).
-    null_ratios_aut_per_bin = ref_file["null_ratios"]
-    gender_auto_count = int(np.sum(mask_gender_auto))
-    null_ratios_gender = ref_file["null_ratios.{}".format(ref_gender)]
-    null_ratios_gon_per_bin = null_ratios_gender[gender_auto_count:]
-
-    # Also remap autosomal null ratios if masks differ
-    if n_diff > 0:
-        null_ratios_aut_remapped = _remap_null_ratios(
-            mask_auto, mask_gender_auto, null_ratios_aut_per_bin,
-        )
-    else:
-        null_ratios_aut_remapped = null_ratios_aut_per_bin
-
-    results_r_2, results_z_2, results_w_2, ref_sizes_2, _, _ = normalize(
-        args, sample, ref_file, ref_gender
+    results_r_2, results_z_2, results_w_2, ref_sizes_2, _, _, _ = normalize(
+        args, sample, ref_file, ref_gender, optimal_cutoff=optimal_cutoff
     )
 
     rem_input = {
@@ -332,6 +356,11 @@ def tool_test(args):
             "masked_bins_per_chr_cum.{}".format(ref_gender)
         ],
     }
+
+    # Null ratios are read after both normalisations, so they are not held in
+    # memory during them.
+    null_ratios_aut = ref_file["null_ratios"]
+    null_ratios_gender = ref_file["null_ratios.{}".format(ref_gender)]
 
     del ref_file
 
@@ -350,19 +379,22 @@ def tool_test(args):
 
     ref_sizes = np.append(ref_sizes, ref_sizes_2)
 
-    null_ratios = np.array([x.tolist() for x in null_ratios_aut_remapped] + [x.tolist() for x in null_ratios_gon_per_bin], dtype=object)
-
     results = {
         "results_r": results_r,
         "results_z": results_z,
         "results_w": results_w,
-        "results_nr": null_ratios,
     }
 
     for result in results.keys():
         results[result] = get_post_processed_result(
             args, results[result], ref_sizes, rem_input
         )
+
+    results["results_nr"], results["results_nr_sequential"] = _null_ratios_per_bin(
+        mask_auto, rem_input["mask"], null_ratios_aut, null_ratios_gender,
+        ref_sizes, args.minrefbins, rem_input["bins_per_chr"],
+    )
+    del null_ratios_aut, null_ratios_gender
 
     log_trans(results, m_lr, fix_zero_bins=getattr(args, "fix_zero_bins", False))
 
