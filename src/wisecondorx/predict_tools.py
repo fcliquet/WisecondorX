@@ -357,15 +357,21 @@ def _get_aberrant_segments(rem_input, results):
     return aberrant
 
 
-def _run_cbs_on_segment(rem_input, residuals, weights, alpha_override=None):
+def _run_cbs_on_segments(rem_input, segments, alpha_override=None):
+    """CBS on each (residuals, weights) pair of `segments`, all in one Rscript
+    run; returns one list of (start, end, ratio) sub-segments per pair.
+
+    CBS.R sees each segment as it did when every segment had a run of its
+    own (<= 2.4.0): the segment is chromosome 1 of a 23-chromosome ("F")
+    input whose other chromosomes are single-zero lists (`[0]`, not `[]`,
+    avoids R's 1:0 == c(1, 0)); the zeros become NA and all-NA chromosomes
+    are skipped. CBS.R resets the seed before each segment, so with --seed
+    the output is the same as one run per segment."""
+    if not segments:
+        return []
     json_cbs_dir = os.path.abspath(rem_input["args"].outid + "_reseg_tmp")
-    # CBS.R expects results_r to have 23 (female) or 24 (male) chromosome lists.
-    # We put our segment data in "chr 1" and pad the rest with single-zero lists.
-    # Using [0] instead of [] avoids R's 1:0 == c(1,0) bug; the zeros become NA
-    # in CBS.R (line 41) and all-NA chromosomes are skipped (lines 56-62).
     n_chrs = 23  # use "F" gender for simplicity
-    padded_r = [list(residuals)] + [[0] for _ in range(n_chrs - 1)]
-    padded_w = [[float(w) for w in weights]] + [[0] for _ in range(n_chrs - 1)]
+    pad = [[0] for _ in range(n_chrs - 1)]
     gap_size = getattr(rem_input["args"], "gap_size", 2000000)
     alpha = alpha_override if alpha_override is not None else rem_input["args"].alpha
     json_dict = {
@@ -375,43 +381,66 @@ def _run_cbs_on_segment(rem_input, residuals, weights, alpha_override=None):
         "binsize": str(rem_input["binsize"]),
         "seed": str(rem_input["args"].seed),
         "gap_size": str(gap_size),
-        "results_r": padded_r,
-        "results_w": padded_w,
+        "segments": [
+            {
+                "results_r": [list(residuals)] + pad,
+                "results_w": [[float(w) for w in weights]] + pad,
+            }
+            for residuals, weights in segments
+        ],
         "infile": str("{}_01.json".format(json_cbs_dir)),
         "outfile": str("{}_02.json".format(json_cbs_dir)),
     }
     cbs_out = exec_R(json_dict)
-    sub_segs = []
-    if cbs_out:
-        for seg in cbs_out:
-            # Only take segments from chr 1 (our actual data)
-            if int(seg["chr"]) == 1:
-                sub_segs.append((int(seg["s"]), int(seg["e"]), seg["r"]))
-    return sub_segs
+    # Only take segments from chr 1 (our actual data)
+    return [
+        [(int(seg["s"]), int(seg["e"]), seg["r"]) for seg in out if int(seg["chr"]) == 1]
+        for out in cbs_out
+    ]
+
+
+def _resegment_input(results, seg, min_bins):
+    """(residuals, weights) for CBS on a segment's bins, or None when the
+    segment is too short or has too few non-zero bins to resegment."""
+    chrom, start, end, seg_z, seg_ratio = seg[:5]
+    if end - start + 1 < min_bins * 2:
+        return None
+
+    bin_ratios = results["results_r"][chrom][start : end + 1]
+    bin_weights = results["results_w"][chrom][start : end + 1]
+
+    valid_count = sum(1 for r in bin_ratios if r != 0)
+    if valid_count < min_bins * 2:
+        return None
+
+    residuals = [r - seg_ratio if r != 0 else 0 for r in bin_ratios]
+    return residuals, bin_weights
+
+
+def _resegment_cbs(rem_input, results, segments, min_bins):
+    """CBS sub-segments of each of `segments`, in one Rscript run: a list
+    of (start, end, ratio) per segment, None for those not resegmented."""
+    inputs = [_resegment_input(results, seg, min_bins) for seg in segments]
+    cbs_out = iter(
+        _run_cbs_on_segments(
+            rem_input,
+            [x for x in inputs if x is not None],
+            alpha_override=getattr(rem_input["args"], "resegment_alpha", None),
+        )
+    )
+    return [None if x is None else next(cbs_out) for x in inputs]
 
 
 def resegment_aberrations(rem_input, results, min_bins=3):
     aberrant_segments = _get_aberrant_segments(rem_input, results)
     nested = []
-    reseg_alpha = getattr(rem_input["args"], "resegment_alpha", None)
+    all_sub_segments = _resegment_cbs(rem_input, results, aberrant_segments, min_bins)
 
-    for seg in aberrant_segments:
+    for seg, sub_segments in zip(aberrant_segments, all_sub_segments):
+        if sub_segments is None:
+            continue
         chrom, start, end, seg_z, seg_ratio = seg
         seg_len = end - start + 1
-
-        if seg_len < min_bins * 2:
-            continue
-
-        bin_ratios = results["results_r"][chrom][start : end + 1]
-        bin_weights = results["results_w"][chrom][start : end + 1]
-
-        valid_count = sum(1 for r in bin_ratios if r != 0)
-        if valid_count < min_bins * 2:
-            continue
-
-        residuals = [r - seg_ratio if r != 0 else 0 for r in bin_ratios]
-
-        sub_segments = _run_cbs_on_segment(rem_input, residuals, bin_weights, alpha_override=reseg_alpha)
 
         for sub_s, sub_e, sub_ratio in sub_segments:
             sub_len = sub_e - sub_s + 1
@@ -461,32 +490,22 @@ def resegment_all_segments(rem_input, results, min_bins=3):
     """
     all_segments = results["results_c"]
     nested = []
-    reseg_alpha = getattr(rem_input["args"], "resegment_alpha", None)
 
     # Determine which segments are aberrant for adaptive filtering
     aberrant_set = set()
     for seg in _get_aberrant_segments(rem_input, results):
         aberrant_set.add((seg[0], seg[1], seg[2]))
 
-    for seg in all_segments:
+    # Pass 1 for every segment at once: CBS on residuals (good for
+    # moderate-size events)
+    all_sub_segments = _resegment_cbs(rem_input, results, all_segments, min_bins)
+
+    for seg, sub_segments in zip(all_segments, all_sub_segments):
+        if sub_segments is None:
+            continue
         chrom, start, end, seg_z, seg_ratio = seg[:5]
         seg_len = end - start + 1
         is_aberrant = (chrom, start, end) in aberrant_set
-
-        if seg_len < min_bins * 2:
-            continue
-
-        bin_ratios = results["results_r"][chrom][start : end + 1]
-        bin_weights = results["results_w"][chrom][start : end + 1]
-
-        valid_count = sum(1 for r in bin_ratios if r != 0)
-        if valid_count < min_bins * 2:
-            continue
-
-        residuals = [r - seg_ratio if r != 0 else 0 for r in bin_ratios]
-
-        # Pass 1: CBS on residuals (good for moderate-size events)
-        sub_segments = _run_cbs_on_segment(rem_input, residuals, bin_weights, alpha_override=reseg_alpha)
 
         for sub_s, sub_e, sub_ratio in sub_segments:
             sub_len = sub_e - sub_s + 1

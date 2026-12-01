@@ -45,7 +45,8 @@ RUN pip install --no-cache-dir .
 # The equality tests: convert (the pysam loop and this image's wcx-count
 # against the v2.1.2 code, on synthetic BAM and CRAM files) and predict's
 # normalisation and z-scores (against the v2.3.1 code, bit for bit, with this
-# image's numpy)
+# image's numpy), and the one-Rscript resegmentation (against v2.4.0's one run
+# per segment, with this image's R and DNAcopy)
 RUN pip install --no-cache-dir pytest \
     && WCX_COUNT=/opt/conda/bin/wcx-count \
         python -m pytest -q -p no:cacheprovider tests \

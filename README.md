@@ -13,6 +13,10 @@ and [our comparison paper](https://www.ncbi.nlm.nih.gov/pubmed/30566647).
 
 ## What's new in v2.4
 
+- **v2.4.1: one `Rscript` for `--resegment`/`--resegment-all`** — CBS now runs on every
+  segment in a single R process instead of one per segment (~0.4 s of start-up each on a
+  cluster node, minutes on segment-rich 1 kb samples). With `--seed`, the output is
+  byte-identical to v2.4.0's (`tests/test_resegment_equality.py` checks it).
 - **`predict` 6–8× faster at 1 kb, same output** — the z-scoring and normalisation loops
   are vectorised and the reference arrays are read once. A 1 kb sample (~3 M bins) takes
   ~1.5–2 min instead of 11–13 min on an Apple M4, with less memory, and every output file
