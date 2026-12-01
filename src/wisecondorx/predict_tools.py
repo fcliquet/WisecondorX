@@ -72,8 +72,9 @@ depending on the within reference distances.
 """
 
 
-def get_optimal_cutoff(ref_file, repeats):
-    distances = ref_file["distances"]
+def get_optimal_cutoff(distances, repeats):
+    """`distances` must be the autosomal reference distances, also for the
+    gonosomal pass (upstream behaviour, kept because it changes the output)."""
     cutoff = float("inf")
     for i in range(0, repeats):
         mask = distances < cutoff
@@ -92,14 +93,31 @@ reference for the other bins.
 """
 
 
-def normalize_repeat(test_data, ref_file, optimal_cutoff, ct, cp, ap):
+def normalize_repeat(
+    test_data,
+    indexes,
+    distances,
+    masked_bins_per_chr,
+    masked_bins_per_chr_cum,
+    optimal_cutoff,
+    ct,
+    cp,
+):
     results_z = None
     results_r = None
     ref_sizes = None
     test_copy = np.copy(test_data)
     for i in range(3):
         results_z, results_r, ref_sizes = _normalize_once(
-            test_data, test_copy, ref_file, optimal_cutoff, ct, cp, ap
+            test_data,
+            test_copy,
+            indexes,
+            distances,
+            masked_bins_per_chr,
+            masked_bins_per_chr_cum,
+            optimal_cutoff,
+            ct,
+            cp,
         )
 
         test_copy[ct:][np.abs(results_z) >= norm.ppf(0.99)] = -1
@@ -109,36 +127,65 @@ def normalize_repeat(test_data, ref_file, optimal_cutoff, ct, cp, ap):
     return results_z, results_r, ref_sizes, m_lr, m_z
 
 
-def _normalize_once(test_data, test_copy, ref_file, optimal_cutoff, ct, cp, ap):
-    masked_bins_per_chr = ref_file["masked_bins_per_chr{}".format(ap)]
-    masked_bins_per_chr_cum = ref_file["masked_bins_per_chr_cum{}".format(ap)]
-    results_z = np.zeros(masked_bins_per_chr_cum[-1])[ct:]
-    results_r = np.zeros(masked_bins_per_chr_cum[-1])[ct:]
-    ref_sizes = np.zeros(masked_bins_per_chr_cum[-1])[ct:]
-    indexes = ref_file["indexes{}".format(ap)]
-    distances = ref_file["distances{}".format(ap)]
+_NORMALIZE_CHUNK = 50000
 
-    i = ct
-    i2 = 0
+
+def _normalize_once(
+    test_data,
+    test_copy,
+    indexes,
+    distances,
+    masked_bins_per_chr,
+    masked_bins_per_chr_cum,
+    optimal_cutoff,
+    ct,
+    cp,
+):
+    """Z-score and ratio of each bin against its reference bins.
+
+    For bin i, the reference values are chr_data[indexes[i]] restricted to
+    reference bins closer than `optimal_cutoff` and not masked (>= 0) in
+    `test_copy`, in their original order. Bins are processed in chunks, and
+    within a chunk grouped by the number of reference values, so that mean,
+    std and median run on exactly the same values in the same order as the
+    per-bin loop of <= 2.3.1 did: the results are bit-identical.
+    """
+    n_out = masked_bins_per_chr_cum[-1] - ct
+    results_z = np.zeros(n_out)
+    results_r = np.zeros(n_out)
+    ref_sizes = np.zeros(n_out)
+
     for chr in list(range(len(masked_bins_per_chr)))[cp:]:
         start = masked_bins_per_chr_cum[chr] - masked_bins_per_chr[chr]
         end = masked_bins_per_chr_cum[chr]
-        chr_data = np.concatenate(
-            (
-                test_copy[: masked_bins_per_chr_cum[chr] - masked_bins_per_chr[chr]],
-                test_copy[masked_bins_per_chr_cum[chr] :],
-            )
-        )
+        chr_data = np.concatenate((test_copy[:start], test_copy[end:]))
 
-        for index in indexes[start:end]:
-            ref_data = chr_data[index[distances[i] < optimal_cutoff]]
-            ref_data = ref_data[ref_data >= 0]
-            ref_stdev = np.std(ref_data)
-            results_z[i2] = (test_data[i] - np.mean(ref_data)) / ref_stdev
-            results_r[i2] = test_data[i] / np.median(ref_data)
-            ref_sizes[i2] = ref_data.shape[0]
-            i += 1
-            i2 += 1
+        for s in range(start, end, _NORMALIZE_CHUNK):
+            e = min(s + _NORMALIZE_CHUNK, end)
+            values = chr_data[indexes[s:e]]
+            keep = (distances[s:e] < optimal_cutoff) & (values >= 0)
+            n_keep = keep.sum(axis=1)
+            target = test_data[s:e]
+            z = np.empty(e - s)
+            r = np.empty(e - s)
+            for n in np.unique(n_keep):
+                rows = np.flatnonzero(n_keep == n)
+                if n == 0:
+                    # Empty reference set: the per-bin code got NaN here.
+                    z[rows] = np.nan
+                    r[rows] = np.nan
+                    continue
+                # Boolean indexing keeps row-major order: each row's kept
+                # values, in their original order.
+                ref = values[rows][keep[rows]].reshape(len(rows), n)
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    z[rows] = (target[rows] - np.mean(ref, axis=1)) / np.std(
+                        ref, axis=1
+                    )
+                    r[rows] = target[rows] / np.median(ref, axis=1)
+            results_z[s - ct : e - ct] = z
+            results_r[s - ct : e - ct] = r
+            ref_sizes[s - ct : e - ct] = n_keep
 
     return results_z, results_r, ref_sizes
 
@@ -150,10 +197,15 @@ CBS, Z-scoring and plotting.
 """
 
 
-def get_weights(ref_file, ap):
-    inverse_weights = [np.mean(np.sqrt(x)) for x in ref_file["distances{}".format(ap)]]
-    weights = np.array([1 / x for x in inverse_weights])
-    return weights
+def get_weights(distances, chunk=_NORMALIZE_CHUNK):
+    inverse_weights = np.concatenate(
+        [
+            np.mean(np.sqrt(distances[s : s + chunk]), axis=1)
+            for s in range(0, len(distances), chunk)
+        ]
+    )
+    with np.errstate(divide="ignore"):
+        return 1 / inverse_weights
 
 
 """

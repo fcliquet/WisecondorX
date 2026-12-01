@@ -42,8 +42,10 @@ RUN apt-get update \
 # Install WisecondorX via pip
 RUN pip install --no-cache-dir .
 
-# The convert tests: the pysam loop and this image's wcx-count against the
-# v2.1.2 code, on synthetic BAM and CRAM files
+# The equality tests: convert (the pysam loop and this image's wcx-count
+# against the v2.1.2 code, on synthetic BAM and CRAM files) and predict's
+# normalisation and z-scores (against the v2.3.1 code, bit for bit, with this
+# image's numpy)
 RUN pip install --no-cache-dir pytest \
     && WCX_COUNT=/opt/conda/bin/wcx-count \
         python -m pytest -q -p no:cacheprovider tests \

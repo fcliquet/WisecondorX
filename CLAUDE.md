@@ -40,6 +40,10 @@ WisecondorX is a shallow WGS copy number variant detection tool.
   secondary/supplementary filter, duplicate state carried across contigs)
 - `convert` opens CRAMs with `required_fields` (FLAG, RNAME, POS, MAPQ, RNEXT, PNEXT);
   reading seq/qual/tags there would make the reference FASTA mandatory again
+- `predict`'s normalisation and z-scoring are frozen too: `tests/legacy_predict_v2_3_1.py`
+  is the oracle and `tests/test_predict_equality.py` requires bit-identical results
+  (summation order included: `get_z_score` sums sequentially when 2.3.1 summed Python
+  objects, see `main._null_ratios_per_bin`)
 - `convert` has two read counters that must stay identical: the pysam loop
   (`count_with_pysam`) and `csrc/wcx_count.c` (`wcx-count`, used when on PATH; Python
   still picks the contigs and writes the .npz). Change one, change both, and run
@@ -51,6 +55,16 @@ WisecondorX is a shallow WGS copy number variant detection tool.
   — never use absolute thresholds; use relative (fraction of median)
 - With few samples (e.g. 10), PCA n_components is capped at n_samples-1
 - Early masking can remove too many bins if thresholds are absolute
+- **Autosomal/gender mask mismatch (fixed):** The autosomal reference (`mask`,
+  `indexes`, `distances`) is built from all samples, while gender-specific
+  references (`mask.M`/`mask.F`) are built from only male/female samples.
+  Their autosomal portions can differ (different bins pass the CV filter in
+  each cohort). Before the fix, autosomal results were concatenated with
+  gonosomal results and inflated using the gender mask, causing a positional
+  shift. At 1kb bins with males this was a 236-bin offset that silently
+  corrupted CNV signals. Fixed by remapping autosomal results to the gender
+  mask's autosomal space before concatenation (`_remap_autosomal_to_gender_mask`
+  in `main.py`).
 
 ## Testing
 

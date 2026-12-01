@@ -11,6 +11,13 @@ For background on the algorithm, see
 [Huijsdens-van Amsterdam et al (2018)](https://www.nature.com/articles/gim201832.epdf),
 and [our comparison paper](https://www.ncbi.nlm.nih.gov/pubmed/30566647).
 
+## What's new in v2.4
+
+- **`predict` 6–8× faster at 1 kb, same output** — the z-scoring and normalisation loops
+  are vectorised and the reference arrays are read once. A 1 kb sample (~3 M bins) takes
+  ~1.5–2 min instead of 11–13 min on an Apple M4, with less memory, and every output file
+  is byte-identical to v2.3.1's (`tests/test_predict_equality.py` checks it).
+
 ## What's new in v2.3
 
 - **`convert` in C** — `wcx-count` (`csrc/`, on htslib) runs the same counting loop without

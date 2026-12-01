@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.4.0
+
+### Changed
+- **`predict` is 6–8× faster at 1 kb, with identical output.** Profiling showed that most
+  of its time went to per-value Python loops written for 100 kb bins: `get_z_score` walked
+  every null ratio of every bin (about 250 M values per pass, twice: once for the CBS
+  segments, once for the per-chromosome z-scores of `_statistics.txt`), and
+  `_normalize_once` ran one Python iteration per bin, three times. Both are now vectorised:
+  - the null ratios stay a float matrix (bins × null samples, NaN where there is no
+    information) instead of becoming per-bin Python lists (`main._null_ratios_per_bin`
+    replaces `_remap_null_ratios`); `get_z_score` reduces each segment with array
+    operations;
+  - `_normalize_once` works on chunks of 50,000 bins, grouped by the number of reference
+    values, so mean, standard deviation and median are computed on the same values in the
+    same order as before;
+  - `normalize` reads `indexes` and `distances` once per pass instead of 8 times (the
+    reference is a compressed `.npz`, decompressed on every access), and the gonosomal pass
+    reuses the autosomal reference-distance cutoff, which 2.3.1 recomputed from the same
+    array;
+  - the null ratios are read from the reference after both normalisations.
+- Results are bit-identical, including summation order: where 2.3.1 happened to sum the
+  null ratios as Python objects (both references with as many null samples and no bin
+  missing from the autosomal mask), `get_z_score` sums sequentially too. On the M4 with
+  `--zscore 5 --minrefbins 50 --resegment-all --fix-zero-bins --seed 1`, every output file
+  (`_bins.bed`, `_segments.bed`, `_aberrations.bed`, `_statistics.txt`, `_regions.bed`) is
+  byte-identical to 2.3.1's:
+  - synthetic 1 kb reference (90 controls, `--refsize 100`, 2.9 M bins), male sample:
+    652 s → 77 s, peak RSS 16.4 → 10.6 GB; female sample: 786 s → 131 s, 15.0 → 8.9 GB
+    (95 s of which is `--resegment-all`'s one `Rscript` per segment: 371 segments on this
+    synthetic sample, ~75 on real ones);
+  - real 5 kb samples (reference from the ten example `.npz`): 62 s → 23 s; also
+    identical with `--beta 1 --resegment --blacklist --regions` and with the default flags.
+- `get_weights`, `get_optimal_cutoff`, `normalize_repeat` and `_normalize_once` take arrays
+  instead of the reference `NpzFile`; `predict_control.normalize` takes and returns the
+  cutoff. `pandas` is no longer used by `overall_tools`.
+
+### Added
+- `tests/test_predict_equality.py` against `tests/legacy_predict_v2_3_1.py` (the 2.3.1
+  code, frozen): normalisation (autosomal and both gonosomal passes, chunk boundaries,
+  empty reference sets, NaN/inf sample values), weights and cutoff, the null-ratio
+  assembly (identical, flipped and shrunk masks; null references 1 to 12 wide) and the
+  z-scores (empty, single-bin, all-zero and whole-chromosome segments, the ±1000 clamp,
+  `"nan"`), all compared bit for bit. Deliberate breaks (pairwise instead of sequential
+  sums and the reverse, strided sums, `> 0` for `>= 0`, the gonosomal cutoff from the
+  gonosomal distances, a median that skips zeros) all fail them. The Docker build runs
+  them.
+
 ## 2.3.1
 
 ### Fixed
