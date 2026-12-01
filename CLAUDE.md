@@ -44,6 +44,11 @@ WisecondorX is a shallow WGS copy number variant detection tool.
   is the oracle and `tests/test_predict_equality.py` requires bit-identical results
   (summation order included: `get_z_score` sums sequentially when 2.3.1 summed Python
   objects, see `main._null_ratios_per_bin`)
+- `predict --resegment`/`--resegment-all` run CBS on all segments in ONE `Rscript`
+  (`include/CBS.R` with a `segments` list; it resets the seed before each one).
+  `tests/legacy_resegment_v2_4_0.py` + `tests/legacy_CBS_v2_4_0.R` (one run per segment)
+  are the oracle; `tests/test_resegment_equality.py` needs Rscript + DNAcopy. Keep each
+  segment's DNAcopy input (chr 1 of a 23-chr "F" input, `[0]` padding) unchanged
 - `convert` has two read counters that must stay identical: the pysam loop
   (`count_with_pysam`) and `csrc/wcx_count.c` (`wcx-count`, used when on PATH; Python
   still picks the contigs and writes the .npz). Change one, change both, and run

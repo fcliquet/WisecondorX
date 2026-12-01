@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.4.1
+
+### Changed
+- **`--resegment` / `--resegment-all` run CBS on every segment in one `Rscript`, with
+  identical output.** 2.4.0 started `Rscript include/CBS.R` once per segment (~0.4 s each
+  on Maestro, so ~9 of the ~13 min of a 1 kb sample with 1,469 segments). `CBS.R` now
+  also takes a `segments` list: each segment goes through the same code as before, as
+  chromosome 1 of the same 23-chromosome input, and `set.seed(seed)` is called before
+  each one, so with `--seed` the nested segments are the ones 2.4.0 found. Without
+  `--seed` each 2.4.0 run had its own random state, so exact identity is impossible
+  there; the batched run continues one random stream.
+- On the M4 with `--zscore 5 --minrefbins 50 --resegment-all --fix-zero-bins --seed 1
+  --bed` (reference from the ten example 5 kb `.npz`, `--refsize 100`): every output
+  file of C0011DK, C0011F0 and C0011F1 is byte-identical to 2.4.0's; also with
+  `--zscore 3 --resegment-alpha 0.01`, `--zscore 2 --resegment-alpha 0.05` and
+  `--beta 0.5 --resegment`. The resegment step of C0011DK (73 segments) takes 3 s instead
+  of 14 s, the whole `predict` 14 s instead of 25 s. (None of these real samples has a
+  nested event; the tests below cover those.)
+- `predict_tools._run_cbs_on_segment` is replaced by `_run_cbs_on_segments` (a list of
+  segments in, a list of sub-segment lists out); the main CBS pass is unchanged.
+
+### Added
+- `tests/test_resegment_equality.py` against `tests/legacy_resegment_v2_4_0.py` and
+  `tests/legacy_CBS_v2_4_0.R` (2.4.0's one run per segment, frozen): the batched CBS
+  output per segment, and `resegment_all_segments` / `resegment_aberrations` on synthetic
+  segment tables (embedded gains and losses, blacklisted bins, NaN gaps longer than
+  `--gap-size`, segments too short or too empty to resegment, z-score and beta mode,
+  `--resegment-alpha`), compared exactly with seeds; the main pass of the new `CBS.R`
+  against 2.4.0's (male and female). Skipped without `Rscript`, DNAcopy and jsonlite;
+  the Docker build runs them.
+
 ## 2.4.0
 
 ### Changed
